@@ -1,0 +1,175 @@
+---
+title: "Project #3"
+author: "Jose De Leon"
+format: pdf
+---
+
+### Files Needed
+
+```{r}
+library(tidyverse)
+library(readr)
+library(rvest)
+library(knitr)
+library(ggplot2)
+```
+
+### Introduction
+
+In this report, we are going to compare pitching statistics across all 30 MLB teams for the 2024 season. This data will be taken from the MLB website and from the baseball savant website. Here we have both standard statistics from MLb and some advanced statistics from baseball savant. In this writeup, I am to explore two main questions. The first, does the more a pitcher walks or allows hits also increase the amount of runs that are scored by league, and the second, does hitting the ball hard correlate to hitting more home runs for each team. Here are the links for the websites I used:
+
+https://www.mlb.com/stats/team/pitching/2024
+
+https://baseballsavant.mlb.com/league?view=statcast&nav=pitching&season=2024
+
+### Import/Cleaning of Data
+
+```{r}
+## Reading in the data table from the web
+pitching_mlb <- read_html("https://www.mlb.com/stats/team/pitching/2024") %>% 
+  html_elements("table") %>% 
+  html_table() %>% 
+  .[[1]]
+## Column names repeated, so set to a single name
+colnames(pitching_mlb) <- c("Team", "League", "W", "L", "ERA", "G", "GS",
+                            "CG", "SHO", "SV", "SVO", "IP", "H", "R", "ER", 
+                            "HR", "HB", "BB", "SO", "WHIP", "AVG")
+## Needed to generalize the team names for latter join
+team_codes <- c("ATL", "MIN", "HOU", "NYY", "NYM", "SD", "SF", "PHI", "SEA", 
+                "CLE", "TB", "LAD", "BAL", "MIL", "TEX", "CIN", "CWS", "PIT", 
+                "DET", "BOS", "CHC", "KC", "MIA", "TOR", "WSH", "ARI", "STL", 
+                "OAK", "LAA", "COL")
+## Apply to Team name column
+pitching_mlb$Team <- team_codes
+## Read second data table from different website
+pitching_savant <- read_html("https://baseballsavant.mlb.com/league?view=statcast&nav=pitching&season=2024") %>% 
+  html_elements("table") %>% 
+  html_table() %>% 
+  .[[1]]
+## Changed the first row to be the column titles and deleting it
+colnames(pitching_savant) <- pitching_savant[1,]
+pitching_savant <- pitching_savant[-1,]
+## Again, generalizing the team names
+team_abbr <- c(
+  "SEA", "CLE", "DET", "ATL", "KC", "HOU", "TB", "SD", "CHC", "STL", "LAD", 
+  "TOR", "PHI", "CIN", "BAL", "MIL", "MIN", "SF", "NYM", "TEX", "WSH", 
+  "NYY", "LAA", "BOS", "PIT", "OAK", "ARI", "CWS", "MIA", "COL", "MLB"
+)
+## Had to add these to the Team column because the website used pictures, so
+## manually set the team codes in an order that they are in in the website
+pitching_savant$Team <- team_abbr
+## Got rid of the bottom column, which was the totals, and removed and extra
+## column that was read in that was full of NA's
+pitching_savant <- pitching_savant %>% 
+  slice(-n()) %>% 
+  select(-"NA")
+```
+
+### Data Analytics
+
+Strikeouts Per Inning for Every MLB Team
+
+```{r}
+## Creates a new column to show how many strikeouts a team gets per inning
+pitching_mlb %>% 
+  mutate(SO_Inning = SO / IP, by = Team) %>% 
+  arrange(desc(SO_Inning)) %>% 
+  select(Team, SO_Inning)
+```
+
+Here we can see each team ranked by their SO average per inning for the 2024 season. The Braves were the best at a little under 1.1 per inning and the Rockies were the worst at about 0.78.
+
+OPS of Opponents Above 0.850 Against Certain Teams
+
+```{r}
+## Creates a new coloumn called OPS to show teams that struggle at limiting
+## teams from getting on base
+pitching_savant %>% 
+  mutate(OPS = as.numeric(OBP) + as.numeric(SLG), by = "Team") %>% 
+  filter(as.numeric(OPS) > 0.75) %>% 
+  select(Team, OPS)
+```
+
+Here we can see the Chicago White Sox, the Miami Marlins, and the Colorado Rockies had the worst pitching to opponents by far with their OPS, which is a measure of how frequently they got on base stratified with how many bases they reach for their number of at bats, above 0.75 which is really bad. This basically shows that these teams were the worst at keeping people off base.
+
+Summary of Each Teams Walk Ratio
+
+```{r}
+## Summarises the walk ratio in descending order
+pitching_mlb %>% 
+  summarize(Team, Walk_per_9_inning = BB/IP * 9) %>% 
+  arrange(desc(Walk_per_9_inning))
+```
+
+Here we can see that the Chicago White Sox, the Los Angeles Angels, and the New York Mets had the worst walk ratios, each above 3.5 walks per game. This is quite a lot on average, meaning the pitchers on these teams have less control and miss their target a lot more.
+
+### Table of The Joined Datasets
+
+```{r}
+## Joined the two sets, Unfortunately the repeated columns for one of them
+## messed up so just removed the repeat, then put it in a table
+pitching_stats <- pitching_mlb %>% 
+  left_join(pitching_savant, by = "Team") %>% 
+  select(-c("H.y", "SO.y", "BB.y", "HR.y"))
+pitching_stats %>%
+  slice(1:10) %>%
+  select(1:15) %>% 
+  kable(format = "html", 
+        caption = "Top 10 Team Pitching Statistics",
+        digits = 2,
+        align = "c")
+```
+
+### Does A Team Giving Up More Base Hits or Walks also Give Up More Runs by League
+
+```{r}
+## Plots WHIP vs ERA with a label as Team. Adds a regression line to show the
+## correlation between them. Faceted to show the correlation for the American
+## league and the National League
+pitching_stats %>% 
+  ggplot(aes(x = WHIP, y = ERA, label = Team)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = F) +
+  facet_wrap(~League) +
+  labs(title = "WHIP Vs ERA Faceted by League", 
+       x = "WHIP",
+       y = "ERA")
+```
+
+Here we can see that for both leagues, as teams gave up more walks and hits per inning, then ultimately the runs they gave up increased for the 2024 season. The National league, on average for the 2024 season, seemed to be worse then the American league. This makes sense, as more baserunner puts more pressure on the pitcher which could create more mistakes. We can also see that the more pitchers put runners on base, the worse they did at limiting the amount of runs scored by the other team. This shows that teams with low whips generally limited the runs scored very well.
+
+### 
+
+```{r}
+## Creates a new column Hit Category that groups the exit velocity averages.
+## Then finds the homeruns per game. Then graphs Team vs Home runs per game
+## and fills the bar by how hard they hit the ball. 
+pitching_stats %>%
+  mutate(Hit_Category = case_when(
+      ExitVelocity  >= 89.2 ~ "Hit Hard",
+      ExitVelocity >= 88.5 & ExitVelocity < 89.2 ~ "Normal",
+      ExitVelocity < 88.5 ~ "Light Hit",
+      TRUE ~ NA )) %>% 
+  mutate(HR_per_game = (HR.x / IP) * 9, .by = Team) %>% 
+  ggplot(aes(x = fct_reorder(Team, HR_per_game), y = HR_per_game, fill = Hit_Category)) +
+  geom_col() + 
+  theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
+  labs(title = "Home Runs Per Game by Team Stratified by Exit Velocity",
+       x = "Team",
+       y = "Home Runs Per Game", 
+       fill = "Exit Velocity")
+```
+
+Here we can see that even if your team on average is hitting the ball hard, it does not necessarily mean that you increased in home runs. Also, the Colorado Rockies was one of the worst teams by win percentage and yet they hit the most home runs per game with pretty decent exit velocity. Thus we can see for the 2024 season that teams who hit the ball harder on average still had around the same home runs, so it would have been more important to get a base hit then try and swing for the fences.
+
+### Conclusion
+
+Overall, we can see that for the 2024 season, teams that were able to control the ball well limited the amount of runs their opponents scored. This can help us see that runs scored increased proportionally with the amount of walks and hits a pitcher gave up, which is why the teams that limited hitting and hit their target well, gave up less runs. We can also see that hitting the ball harder on average does not necessarily allow for a higher home run average per game, so the strength of the players on the team does not increase the home run average alone.
+
+Estimated Time of Work: 14 hrs
+
+
+### Write Cleaned Dataset to a Csv File
+```{r}
+readr::write_csv(pitching_stats, "pitching_stats.csv")
+```
